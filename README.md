@@ -96,7 +96,8 @@ in `src/platform/pocketbook.rs`, and the optional ones match the `opt!` list. If
 3. It publishes release **v1.0.0**, then v1.0.1, v1.0.2 and so on. **Actions → Run workflow** can bump the minor or
    major number instead, or set an exact version.
 
-Each release carries the signed store files and `comics-reader.app` for copying by hand. The changelog is made from
+Each release carries the signed store files and `comics-reader.zip` for installing by hand: unzip it and copy
+`comics-reader.app` into the reader's `applications` folder. GitHub doesn't accept `.app` files as release assets. The changelog is made from
 the commit messages since the last release. Pull requests are only built, not released.
 
 It needs the repository secret **`BGSTORE_SIGNING_KEY`**: the contents of `%USERPROFILE%\.bgstore\signing.key`.

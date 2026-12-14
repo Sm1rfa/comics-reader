@@ -6,7 +6,8 @@
 #   Actions → Run workflow → choose patch / minor / major, or type an exact version
 #
 # Each release has: comics-reader-<version>.zip, manifest.json, manifest.json.sig (for the store)
-# and comics-reader.app (to copy into the reader's applications folder by hand).
+# and comics-reader.zip, the same package under a fixed name for copying by hand. (GitHub refuses
+# release assets ending in .app, so the program is only shipped inside the zips.)
 #
 # Needs one repository secret, BGSTORE_SIGNING_KEY: the contents of %USERPROFILE%\.bgstore\signing.key.
 # The signing tool is built from Sm1rfa/bgstore. If that repository is private, also add a secret
@@ -172,8 +173,8 @@ jobs:
           rm -f "$BGSTORE_KEY"
           # the store only trusts keys in its TRUSTED_KEYS: make sure this one is among them
           $publish verify release/manifest.json
-          # for copying by hand: …/releases/latest/download/comics-reader.app
-          cp dist/comics-reader.app release/comics-reader.app
+          # a fixed name for copying by hand: …/releases/latest/download/comics-reader.zip
+          cp "release/comics-reader-$v.zip" release/comics-reader.zip
           ls -l release
 
       - name: Publish the GitHub release
