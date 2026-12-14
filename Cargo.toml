@@ -1,0 +1,29 @@
+[package]
+name = "comics-reader"
+version = "1.0.0"
+edition = "2021"
+description = "Comic book reader with panel zoom for PocketBook e-readers (and a Windows/Linux desktop simulator)"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+roxmltree = "0.20"
+ab_glyph = "0.2"
+
+# Desktop simulator (Windows / Linux PC)
+[target.'cfg(not(all(target_arch = "arm", target_os = "linux")))'.dependencies]
+minifb = "0.28"
+
+# PocketBook: libinkview.so is loaded at runtime, so no SDK is needed to build
+[target.'cfg(all(target_arch = "arm", target_os = "linux"))'.dependencies]
+libloading = "0.8"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+# Image decoding is painfully slow unoptimised; keep dev builds usable
+[profile.dev.package."*"]
+opt-level = 3

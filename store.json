@@ -1,0 +1,52 @@
+{
+  "id": "comics-reader",
+  "name": { "en": "Comics Reader", "bg": "Комикси" },
+  "summary": {
+    "en": "Read comic EPUBs and CBZs with panel-by-panel zoom. Skips blank pages, crops white margins, boosts colours for colour e-ink.",
+    "bg": "Четене на комикси (EPUB и CBZ) с увеличение кадър по кадър. Прескача празни страници, изрязва белите полета, засилва цветовете за цветен e-ink."
+  },
+  "changelog": {
+    "en": "First release in the store: panel-by-panel reading, library with covers, English and Bulgarian.",
+    "bg": "Първо издание в магазина: четене кадър по кадър, библиотека с корици, английски и български."
+  },
+  "main": "comics-reader.app",
+  "data_dirs": ["system/config/comics-reader"],
+  "user_dirs": [],
+  "replaces": [],
+  "requires": {
+    "min_glibc": "2.17",
+    "symbols": ["InkViewMain", "CloseApp", "ScreenWidth", "ScreenHeight", "FullUpdate", "PartialUpdate", "Stretch", "SetWeakTimer"],
+    "optional_symbols": [
+      {
+        "name": "SetPanelType",
+        "without": {
+          "en": "The status bar stays at the top of the screen, so pages are drawn under it.",
+          "bg": "Лентата за състояние остава горе на екрана и страниците се рисуват под нея."
+        }
+      },
+      {
+        "name": "SetOrientation",
+        "without": {
+          "en": "The screen is not switched to portrait automatically.",
+          "bg": "Екранът не се завърта автоматично в портретен режим."
+        }
+      },
+      {
+        "name": "ShowHourglass",
+        "without": {
+          "en": "No hourglass while a book opens.",
+          "bg": "Без пясъчен часовник, докато се отваря книга."
+        }
+      },
+      {
+        "name": "currentLang",
+        "without": {
+          "en": "The language is read from the reader's settings file instead; Език / Lang in the menu switches it by hand.",
+          "bg": "Езикът се взима от файла с настройки на четеца; бутонът Език / Lang в менюто го сменя ръчно."
+        }
+      }
+    ],
+    "color": "recommended",
+    "touch": true
+  }
+}

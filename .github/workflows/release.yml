@@ -1,0 +1,188 @@
+# Builds Comics Reader for PocketBook and, on main, publishes a signed GitHub release with the
+# next version, ready for the BG Store (Sm1rfa/bgstore).
+#
+#   pull request          → tests + PocketBook build (no release)
+#   push to main          → tests + build + release v<next patch>   (1.0.0, 1.0.1, 1.0.2 …)
+#   Actions → Run workflow → choose patch / minor / major, or type an exact version
+#
+# Each release has: comics-reader-<version>.zip, manifest.json, manifest.json.sig (for the store)
+# and comics-reader.app (to copy into the reader's applications folder by hand).
+#
+# Needs one repository secret, BGSTORE_SIGNING_KEY: the contents of %USERPROFILE%\.bgstore\signing.key.
+# The signing tool is built from Sm1rfa/bgstore. If that repository is private, also add a secret
+# BGSTORE_REPO_TOKEN (a token that can read it).
+
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - ".gitignore"
+      - "release.ps1"
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Which part of the version to increase"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: "Or an exact version, e.g. 1.2.0 (overrides bump)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TARGET: armv7-unknown-linux-gnueabi
+
+jobs:
+  # The desktop simulator builds out of the box on Windows (on Linux it needs X11/Wayland
+  # libraries), so the tests run there.
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test --release
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags are needed to find the last version
+
+      - name: Work out the version
+        id: version
+        env:
+          BUMP: ${{ github.event.inputs.bump || 'patch' }}
+          EXACT: ${{ github.event.inputs.version }}
+        run: |
+          last=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          if [ -n "$EXACT" ]; then
+            next="${EXACT#v}"
+          elif [ -z "$last" ]; then
+            next="1.0.0"
+          else
+            IFS=. read -r major minor patch <<< "${last#v}"
+            case "$BUMP" in
+              major) next="$((major + 1)).0.0" ;;
+              minor) next="$major.$((minor + 1)).0" ;;
+              *)     next="$major.$minor.$((patch + 1))" ;;
+            esac
+          fi
+          if ! [[ "$next" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$next' is not a version like 1.2.3"; exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$next" >/dev/null; then
+            echo "::error::tag v$next already exists"; exit 1
+          fi
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+          echo "Last release: ${last:-none}, this build: $next"
+
+      - name: Put the version into Cargo.toml
+        run: |
+          sed -i '0,/^version = ".*"/s//version = "${{ steps.version.outputs.next }}"/' Cargo.toml
+          grep -m1 '^version' Cargo.toml
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ env.TARGET }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install zig and cargo-zigbuild
+        run: |
+          pip install ziglang
+          echo "$(python3 -c 'import ziglang,os;print(os.path.dirname(ziglang.__file__))')" >> "$GITHUB_PATH"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - name: Build for PocketBook (ARMv7, glibc 2.17)
+        run: cargo zigbuild --release --target $TARGET.2.17
+
+      - name: Collect the files
+        run: |
+          mkdir -p dist
+          cp target/$TARGET/release/comics-reader dist/comics-reader.app
+          file dist/comics-reader.app
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comics-reader-${{ steps.version.outputs.next }}-pocketbook
+          path: dist/
+
+      # ---- release: only for main (push or manual run) ----
+
+      - name: Get the store's signing tool
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/checkout@v4
+        with:
+          repository: Sm1rfa/bgstore
+          path: .bgstore
+          token: ${{ secrets.BGSTORE_REPO_TOKEN || github.token }}
+
+      - name: Build the signing tool
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: cargo build --release -p bgstore-publish --manifest-path .bgstore/Cargo.toml
+
+      - name: Changelog from the commits since the last release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          LAST: ${{ steps.version.outputs.last }}
+        run: |
+          range="${LAST:+$LAST..}HEAD"
+          log=$(git log --no-merges --format='- %s' $range | head -n 30)
+          [ -n "$log" ] || log="- Version ${{ steps.version.outputs.next }}"
+          printf '%s\n' "$log" > notes.md
+          jq --arg log "$log" '.changelog = $log' store.json > store.tmp && mv store.tmp store.json
+          cat notes.md
+
+      - name: Make the signed release files
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          SIGNING_KEY: ${{ secrets.BGSTORE_SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::Add the repository secret BGSTORE_SIGNING_KEY (contents of signing.key)"; exit 1
+          fi
+          export BGSTORE_KEY="$RUNNER_TEMP/signing.key"
+          printf '%s\n' "$SIGNING_KEY" > "$BGSTORE_KEY"
+          v=${{ steps.version.outputs.next }}
+          publish=.bgstore/target/release/bgstore-publish
+          $publish release --meta store.json --version "$v" \
+            --github "${{ github.repository }}" \
+            --file dist/comics-reader.app --out release
+          rm -f "$BGSTORE_KEY"
+          # the store only trusts keys in its TRUSTED_KEYS: make sure this one is among them
+          $publish verify release/manifest.json
+          # for copying by hand: …/releases/latest/download/comics-reader.app
+          cp dist/comics-reader.app release/comics-reader.app
+          ls -l release
+
+      - name: Publish the GitHub release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${{ steps.version.outputs.next }}
+          gh release create "v$v" release/* \
+            --target "$GITHUB_SHA" \
+            --title "Comics Reader $v" \
+            --notes-file notes.md
